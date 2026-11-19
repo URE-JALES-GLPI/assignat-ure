@@ -200,7 +200,8 @@
             if (document.activeElement === input && startCount !== null && endCount !== null) {
                 input.setSelectionRange(positionAfter(startCount), positionAfter(endCount));
             }
-            input.setAttribute('inputmode', isCpf ? 'numeric' : 'text');
+            // Com o teclado do próprio site na tela, o do celular não deve abrir.
+            input.setAttribute('inputmode', form.querySelector('[data-keypad]') ? 'none' : (isCpf ? 'numeric' : 'text'));
             input.setAttribute('maxlength', isCpf ? '14' : '13');
             input.setAttribute('placeholder', isCpf ? '000.000.000-00' : '00.000.000-0');
             var xKey = form.querySelector('[data-key="X"]');
