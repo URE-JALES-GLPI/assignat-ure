@@ -63,6 +63,69 @@ class PluginAssignatureRequest
         return $result;
     }
 
+    /** Formas de ordenar a lista (a primeira é a padrão). */
+    public const SORTS = [
+        'recent'      => 'Mais recentes',
+        'oldest'      => 'Mais antigas',
+        'card_desc'   => 'Card: maior número',
+        'card_asc'    => 'Card: menor número',
+        'title_asc'   => 'Escola: A a Z',
+        'title_desc'  => 'Escola: Z a A',
+        'signer_asc'  => 'Quem assinou: A a Z',
+    ];
+
+    /** Ordena os pedidos; empate fica do mais novo para o mais antigo. */
+    public static function sort(array $requests, string $sort): array
+    {
+        $date = static fn (array $r): string => (string) ($r['signed_at'] ?? '') ?: (string) ($r['date_creation'] ?? '');
+        // Sem "EE" e aspas, senão a ordem separa EE “Nome” de EE Nome.
+        $title = static fn (array $r): string => trim((string) preg_replace('/^EE\s+|["“”]/u', '', trim((string) $r['title'])));
+        $signer = static fn (array $r): string => (string) $r['status'] === 'done' ? trim((string) ($r['signer_name'] ?? '')) : '';
+        $collator = new Collator('pt_BR');
+        $collator->setAttribute(Collator::NUMERIC_COLLATION, Collator::ON);
+        $compare = static fn (string $a, string $b): int => (int) $collator->compare($a, $b);
+        usort($requests, static function (array $a, array $b) use ($sort, $date, $title, $signer, $compare): int {
+            $result = match ($sort) {
+                'oldest'     => strcmp($date($a), $date($b)),
+                'card_desc'  => $compare((string) $b['code'], (string) $a['code']),
+                'card_asc'   => $compare((string) $a['code'], (string) $b['code']),
+                'title_asc'  => $compare($title($a), $title($b)),
+                'title_desc' => $compare($title($b), $title($a)),
+                // Sem nome (pendente ou termo em papel) vai para o fim.
+                'signer_asc' => [$signer($a) === ''] <=> [$signer($b) === ''] ?: $compare($signer($a), $signer($b)),
+                default      => strcmp($date($b), $date($a)),
+            };
+            if ($result !== 0) {
+                return $result;
+            }
+            return $sort === 'oldest' ? (int) $a['id'] <=> (int) $b['id'] : (int) $b['id'] <=> (int) $a['id'];
+        });
+        return $requests;
+    }
+
+    /** Nome do técnico de cada termo dos pedidos assinados (id do termo => nome). */
+    public static function technicianNames(array $requests): array
+    {
+        global $DB;
+        $ids = [];
+        foreach ($requests as $request) {
+            if ((string) $request['status'] === 'done' && (int) ($request['batches_id'] ?? 0) > 0) {
+                $ids[(int) $request['batches_id']] = true;
+            }
+        }
+        $names = [];
+        if ($ids !== []) {
+            foreach ($DB->request([
+                'SELECT' => ['id', 'technician_name', 'technician_users_id'],
+                'FROM' => 'glpi_plugin_assignature_batches', 'WHERE' => ['id' => array_keys($ids)],
+            ]) as $batch) {
+                $names[(int) $batch['id']] = trim((string) $batch['technician_name'])
+                    ?: trim((string) getUserName((int) $batch['technician_users_id']));
+            }
+        }
+        return $names;
+    }
+
     /** Assinatura estável do conteúdo visível, sem datas alteradas por sincronizações idênticas. */
     public static function fingerprint(array $requests): string
     {
