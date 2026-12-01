@@ -44,6 +44,37 @@ class PluginAssignatureRemote
         return (string) (self::settings()['receipt_copy_email'] ?? '');
     }
 
+    /** E-mail que recebe cópia de todo e-mail de termo do Tralla: link para assinar, reenvio e termo assinado. */
+    public static function allCopyEmail(): string
+    {
+        return (string) (Config::getConfigurationValues('plugin:assignature', ['all_copy_email'])['all_copy_email'] ?? '');
+    }
+
+    public static function saveAllCopyEmail(string $email): void
+    {
+        $email = strtolower(trim($email));
+        if ($email !== '' && (mb_strlen($email) > 255 || filter_var($email, FILTER_VALIDATE_EMAIL) === false)) {
+            throw new RuntimeException('Informe um e-mail válido para a cópia de todos os e-mails.');
+        }
+        Config::setConfigurationValues('plugin:assignature', ['all_copy_email' => $email]);
+    }
+
+    /** Cópia fixa, sem repetir quem já recebe. Só para pedidos do Tralla: as outras fontes ficam separadas. */
+    private static function copyFor(array $requests, array $to): array
+    {
+        $copy = strtolower(trim(self::allCopyEmail()));
+        if ($copy === '' || in_array($copy, array_map(static fn (string $email): string => strtolower(trim($email)), $to), true)) {
+            return [];
+        }
+        foreach ($requests as $request) {
+            $source = PluginAssignatureSource::get((int) $request['sources_id']);
+            if ($source === null || (string) $source['adapter'] !== 'tralla') {
+                return [];
+            }
+        }
+        return $requests === [] ? [] : [$copy];
+    }
+
     public static function saveCopyEmail(string $email): void
     {
         global $DB;
@@ -93,6 +124,32 @@ class PluginAssignatureRemote
         $DB->update(PluginAssignatureBatch::TABLE, ['receipt_recipients' => implode(',', $recipients)], ['id' => $batchId]);
         self::sendReceipt(PluginAssignatureBatch::get($batchId));
         return $recipients;
+    }
+
+    /**
+     * Reenvia o termo assinado (PDF com o relatório das máquinas) a quem já recebeu e às cópias.
+     *
+     * @return string[] destinatários
+     */
+    public static function resendReceipt(int $batchId): array
+    {
+        $batch = PluginAssignatureBatch::get($batchId);
+        if ($batch === null || (string) $batch['status'] !== 'done' || (string) $batch['method'] !== 'digital') {
+            throw new RuntimeException('Só termos assinados na tela ou pelo link podem ser reenviados por e-mail.');
+        }
+        $to = array_values(array_unique(array_filter(array_merge(
+            [(string) $batch['signer_email']], explode(',', (string) ($batch['receipt_recipients'] ?? ''))
+        ))));
+        if ($to === []) {
+            // Termo antigo, sem destinatário guardado: usa os da escola do card.
+            $to = self::deliverReceipt($batchId);
+            if ($to === []) {
+                throw new RuntimeException('Este termo não tem e-mail de destino. Abra o termo e use "Enviar para outro e-mail".');
+            }
+            return $to;
+        }
+        self::sendReceipt($batch);
+        return $to;
     }
 
     /** Cópia avulsa para um e-mail digitado depois da assinatura. */
@@ -261,7 +318,8 @@ class PluginAssignatureRemote
             throw new RuntimeException('Este termo não está aguardando assinatura por e-mail.');
         }
         try {
-            $term = self::term($batch, PluginAssignatureBatch::requests($batchId));
+            $requests = PluginAssignatureBatch::requests($batchId);
+            $term = self::term($batch, $requests);
             $expires = time() + self::LINK_DAYS * 86400;
             $result = self::call('create', [
                 'token' => (string) $batch['remote_token'], 'expires_at' => $expires, 'term' => $term,
@@ -270,7 +328,7 @@ class PluginAssignatureRemote
                 return false;
             }
             $link = self::signLink((string) $batch['remote_token']);
-            self::mail([(string) $batch['signer_email']], [], 'Assinatura do termo de entrega',
+            self::mail([(string) $batch['signer_email']], self::copyFor($requests, [(string) $batch['signer_email']]), 'Assinatura do termo de entrega',
                 self::layout('Termo aguardando sua assinatura',
                     '<p>Você recebeu um termo de entrega de ' . assignature_h($term['labels']['noun']) . ' para conferir e assinar.</p>'
                     . self::items($term['rows'], $term['labels'])
@@ -392,6 +450,7 @@ class PluginAssignatureRemote
         if ($only === null && $creator->getFromDB((int) $batch['created_by_users_id'])) {
             $cc[] = trim((string) $creator->getDefaultEmail());
         }
+        $cc = array_merge($cc, self::copyFor($requests, array_merge($to, $cc)));
         $cc = array_values(array_diff(array_filter($cc), $to));
         $fact = static fn (string $label, string $value): string => '<tr><td style="color:#6b778c;padding:3px 12px 3px 0;vertical-align:top">'
             . assignature_h($label) . '</td><td style="padding:3px 0">' . assignature_h($value) . '</td></tr>';

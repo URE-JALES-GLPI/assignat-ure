@@ -82,6 +82,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $redirectUrl = assignature_url('/front/batch.php?' . http_build_query([
                 'ids' => $ids, 'method' => 'digital',
             ]));
+        } elseif ($action === 'receipt_resend') {
+            $batch = PluginAssignatureBatch::get($batchId);
+            if ($batch === null || !PluginAssignatureBatch::canManage($batch, $userId)) {
+                throw new RuntimeException('Termo não encontrado.');
+            }
+            $recipients = PluginAssignatureRemote::resendReceipt($batchId);
+            assignature_flash('Relatórios reenviados para ' . implode(', ', $recipients) . ' e para as cópias.');
         } elseif ($action === 'receipt_copy') {
             $batch = PluginAssignatureBatch::get($batchId);
             if ($batch === null || !PluginAssignatureBatch::canManage($batch, $userId)) {
@@ -97,7 +104,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         // Reenvio feito pela tela do pedido volta para ela.
         $backId = (int) ($_POST['back_request'] ?? 0);
-        if ($action === 'remote_resend' && $backId > 0) {
+        if (in_array($action, ['remote_resend', 'receipt_resend'], true) && $backId > 0) {
             $redirectUrl = assignature_url('/front/request.php?id=' . $backId);
         }
         if ($redirectUrl === null) {
@@ -295,6 +302,7 @@ echo "<script>document.title = 'Assignat-ure';</script>";
                 <?php elseif ($receiptTo !== []): ?>
                     <p class="as-hint">Aguardando envio para <?= assignature_h(implode(', ', $receiptTo)) ?>. O sistema tenta a cada minuto.</p>
                 <?php endif; ?>
+                <form method="post" style="margin-bottom:14px" onsubmit="if (!confirm('Reenviar os relatórios para o destinatário e para as cópias?')) { return false; } this.querySelector('button').disabled = true; return true;"><?= assignature_csrf_field() ?><input type="hidden" name="action" value="receipt_resend"><input type="hidden" name="batch_id" value="<?= $batchId ?>"><button class="as-button as-button-light" type="submit"><i class="ti ti-mail-forward"></i> Reenviar relatórios</button></form>
                 <form method="post" class="as-form as-receipt-copy"><?= assignature_csrf_field() ?><input type="hidden" name="action" value="receipt_copy"><input type="hidden" name="batch_id" value="<?= $batchId ?>">
                     <label>Enviar para outro e-mail<input type="email" name="copy_email" maxlength="255" required autocomplete="off" placeholder="nome@exemplo.gov.br"></label>
                     <button class="as-button" type="submit"><i class="ti ti-send"></i> Enviar termo</button>
