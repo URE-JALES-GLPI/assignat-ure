@@ -342,6 +342,22 @@ class PluginAssignatureBatch
         foreach ($requests as $request) {
             $protocolo = $protocolo && preg_match('/^(entrada|retirada):/', (string) ($request['external_id'] ?? '')) === 1;
         }
+        $transfer = $requests !== [];
+        foreach ($requests as $request) {
+            $transfer = $transfer && str_starts_with((string) ($request['external_id'] ?? ''), 'transferencia:');
+        }
+        if ($transfer) {
+            // Escola entregando na URE: quem assina é quem entrega, o técnico recebe.
+            return [
+                'title' => 'Termo de recebimento de equipamentos', 'role' => 'técnico(a)',
+                'noun' => 'equipamentos', 'heading' => 'Equipamentos recebidos', 'column' => 'Equipamento / transferência',
+                'unit' => 'equipamento(s)', 'show_status' => true, 'delivery' => 'Responsável pelo recebimento (URE)',
+                'receiver' => 'Responsável pela entrega (escola)', 'signer' => 'RESPONSÁVEL PELA ENTREGA', 'date' => 'DATA DO RECEBIMENTO',
+                'intro' => 'Este termo registra o recebimento, pela URE, dos equipamentos abaixo, entregues pela escola para manutenção. '
+                    . 'A pessoa responsável pela entrega deve conferir os itens antes de assinar.',
+                'statement' => 'declaro que os equipamentos listados foram recebidos da pessoa identificada neste termo, para manutenção.',
+            ];
+        }
         return $protocolo ? [
             'title' => 'Termo de entrega Protocolo', 'role' => 'funcionário',
             'noun' => 'itens', 'heading' => 'Itens entregues', 'column' => 'Item / pedido',
@@ -684,18 +700,18 @@ class PluginAssignatureBatch
         $pdf->SetY(44);
         $pdf->SetTextColor(28, 51, 82);
         $pdf->SetFont('dejavusans', '', 9);
-        $intro = 'Este termo registra a entrega dos ' . $labels['noun'] . ' abaixo após os procedimentos informados pelos plugins de origem. '
+        $intro = $labels['intro'] ?? 'Este termo registra a entrega dos ' . $labels['noun'] . ' abaixo após os procedimentos informados pelos plugins de origem. '
             . 'A pessoa responsável pela retirada deve conferir os itens e as condições registradas antes de assinar.';
         $pdf->writeHTML('<table cellpadding="9" style="background-color:#f3f8fe;border-left:3px solid #1372bd"><tr><td>'
             . assignature_h($intro) . '</td></tr></table>', true, false, true, false, '');
         $pdf->writeHTML('<p>Eu, <b>' . assignature_h(self::technicianName($batch))
-            . '</b>, ' . assignature_h($labels['role']) . ' responsável, declaro que os ' . assignature_h($labels['noun']) . ' listados foram disponibilizados ao responsável identificado neste termo, '
-            . 'com os resultados e observações registrados no atendimento.</p>', true, false, true, false, '');
+            . '</b>, ' . assignature_h($labels['role']) . ' responsável, ' . assignature_h($labels['statement'] ?? ('declaro que os ' . $labels['noun'] . ' listados foram disponibilizados ao responsável identificado neste termo, '
+            . 'com os resultados e observações registrados no atendimento.')) . '</p>', true, false, true, false, '');
         $recipient = $paper ? '________________________________' : (string) $batch['signer_name'];
         $facts = [
-            ['DATA DA ENTREGA', self::formatDate((string) $batch['created_at']), 'PLUGIN(S) DE ORIGEM', $context['sources'] ?: '—'],
+            [$labels['date'] ?? 'DATA DA ENTREGA', self::formatDate((string) $batch['created_at']), 'PLUGIN(S) DE ORIGEM', $context['sources'] ?: '—'],
             ['TÉCNICO RESPONSÁVEL', self::technicianName($batch),
-                'RESPONSÁVEL PELA RETIRADA', $recipient],
+                $labels['signer'] ?? 'RESPONSÁVEL PELA RETIRADA', $recipient],
             ['QUADRO / ATENDIMENTO', $context['boards'] ?: 'Não informado',
                 'ITENS NESTE TERMO', count($rows) . ' ' . $labels['unit'] . ' · ' . count($requests) . ' pedido(s)'],
         ];
@@ -775,7 +791,7 @@ class PluginAssignatureBatch
         $pdf->SetXY(22, $y + 24);
         $pdf->Cell(75, 5, $labels['delivery'], 0, 0);
         $pdf->SetXY(113, $y + 24);
-        $pdf->Cell(75, 5, 'Responsável pelo recebimento', 0, 0);
+        $pdf->Cell(75, 5, $labels['receiver'] ?? 'Responsável pelo recebimento', 0, 0);
         $pdf->SetFont('dejavusans', '', 7);
         $pdf->SetXY(22, $y + 31);
         $pdf->MultiCell(75, 4, 'Nome: ' . self::technicianName($batch) . "\nDocumento: "
