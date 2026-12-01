@@ -148,6 +148,7 @@ class PluginAssignatureRequest
     /** Atualiza pedidos ao abrir o painel, mesmo sem o cron do GLPI configurado. */
     public static function syncDueSources(int $userId): void
     {
+        global $DB;
         foreach (PluginAssignatureSource::all(true) as $source) {
             $sourceId = (int) $source['id'];
             if (!PluginAssignatureScope::canSee($userId, $sourceId, 'pending')
@@ -158,10 +159,17 @@ class PluginAssignatureRequest
             if ($lastAttempt >= time() - 60) {
                 continue;
             }
+            // Uma sincronização por fonte de cada vez; as outras páginas não esperam por ela.
+            $lock = 'assignature_sync_' . $sourceId;
+            if (!$DB->getLock($lock)) {
+                continue;
+            }
             try {
                 self::syncSource($source);
             } catch (Throwable $e) {
                 // A falha fica registrada na fonte e é exibida ao administrador.
+            } finally {
+                $DB->releaseLock($lock);
             }
         }
     }

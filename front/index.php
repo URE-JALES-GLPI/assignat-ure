@@ -28,7 +28,7 @@ if (!isset(PluginAssignatureRequest::SORTS[$sort])) {
     $sort = (string) array_key_first(PluginAssignatureRequest::SORTS);
 }
 $_SESSION['plugin_assignature_sort'] = $sort;
-PluginAssignatureRequest::syncDueSources($userId);
+// A lista abre com o que já está gravado; a página consulta as fontes logo depois (changes.php).
 $allRequests = PluginAssignatureRequest::visible($userId, '', $sourceId);
 $fingerprint = PluginAssignatureRequest::fingerprint($allRequests);
 $requests = $status === '' ? $allRequests : array_values(array_filter(

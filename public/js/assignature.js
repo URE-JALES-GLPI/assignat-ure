@@ -37,6 +37,7 @@
                 checkingChanges = false;
             }
         }
+        checkRequestChanges();
         window.setInterval(checkRequestChanges, 20000);
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden) { checkRequestChanges(); }
