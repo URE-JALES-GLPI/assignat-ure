@@ -249,8 +249,11 @@ class PluginAssignatureRemote
         ];
     }
 
-    /** Publica o termo no script e envia o link. Reenviar renova a validade e mantém o link. */
-    public static function send(int $batchId): void
+    /**
+     * Publica o termo no script e envia o link. Reenviar renova a validade e mantém o link.
+     * Retorna false, sem enviar, quando o termo já foi assinado pelo link.
+     */
+    public static function send(int $batchId): bool
     {
         global $DB;
         $batch = PluginAssignatureBatch::get($batchId);
@@ -264,7 +267,7 @@ class PluginAssignatureRemote
                 'token' => (string) $batch['remote_token'], 'expires_at' => $expires, 'term' => $term,
             ]);
             if (!empty($result['already_signed'])) {
-                return;
+                return false;
             }
             $link = self::signLink((string) $batch['remote_token']);
             self::mail([(string) $batch['signer_email']], [], 'Assinatura do termo de entrega',
@@ -279,6 +282,7 @@ class PluginAssignatureRemote
                 'remote_term_sha256' => hash('sha256', json_encode($term, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
                 'remote_error' => '',
             ], ['id' => $batchId]);
+            return true;
         } catch (Throwable $e) {
             $DB->update(PluginAssignatureBatch::TABLE, ['remote_error' => mb_substr($e->getMessage(), 0, 500)], ['id' => $batchId]);
             throw $e;

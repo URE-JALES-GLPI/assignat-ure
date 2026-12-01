@@ -53,8 +53,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 || ((int) $batch['created_by_users_id'] !== $userId && !PluginAssignatureApp::canAdmin())) {
                 throw new RuntimeException('Você não pode reenviar este link.');
             }
-            PluginAssignatureRemote::send($batchId);
-            assignature_flash('Link enviado novamente.');
+            if (PluginAssignatureRemote::send($batchId)) {
+                assignature_flash('E-mail reenviado para ' . $batch['signer_email'] . '. O link vale por mais '
+                    . PluginAssignatureRemote::LINK_DAYS . ' dias.');
+            } else {
+                PluginAssignatureRemote::sync();
+                assignature_flash('Este termo já foi assinado pelo link; o e-mail não foi reenviado.');
+            }
         } elseif ($action === 'remote_check') {
             $batch = PluginAssignatureBatch::get($batchId);
             if ($batch === null || !PluginAssignatureBatch::canManage($batch, $userId)) {
@@ -89,6 +94,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             assignature_flash('Termo enviado para ' . PluginAssignatureBatch::printerQueue() . '. ' . $job);
         } else {
             throw new RuntimeException('Ação inválida.');
+        }
+        // Reenvio feito pela tela do pedido volta para ela.
+        $backId = (int) ($_POST['back_request'] ?? 0);
+        if ($action === 'remote_resend' && $backId > 0) {
+            $redirectUrl = assignature_url('/front/request.php?id=' . $backId);
         }
         if ($redirectUrl === null) {
             $updatedBatch = PluginAssignatureBatch::get($batchId);
