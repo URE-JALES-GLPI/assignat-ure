@@ -522,6 +522,58 @@ class PluginAssignatureBatch
         }
     }
 
+    /**
+     * Troca o termo enviado por e-mail para assinatura no papel, mantendo número, técnico e pedidos.
+     * Retorna false, sem trocar, quando a pessoa já assinou pelo link.
+     */
+    public static function switchToPaper(int $batchId, int $userId): bool
+    {
+        global $DB;
+        $batch = self::get($batchId);
+        if ($batch === null || (string) $batch['status'] !== 'awaiting_remote') {
+            throw new RuntimeException('Este termo não está aguardando assinatura por e-mail.');
+        }
+        if (((int) $batch['created_by_users_id'] !== $userId && !PluginAssignatureApp::canAdmin())
+            || !self::canManage($batch, $userId)) {
+            throw new RuntimeException('Você não pode mudar a forma de assinatura deste termo.');
+        }
+        foreach (self::requests($batchId) as $request) {
+            if (!PluginAssignatureScope::canSign($userId, (int) $request['sources_id'])) {
+                throw new RuntimeException('Sem permissão para assinar todos os pedidos deste termo.');
+            }
+        }
+        require_once __DIR__ . '/remote.class.php';
+        // Busca antes o que já foi assinado pelo link, para não descartar uma assinatura.
+        PluginAssignatureRemote::sync();
+        $DB->beginTransaction();
+        try {
+            $DB->doQuery('SELECT `id` FROM `' . self::TABLE . '` WHERE `id` = ' . $batchId . ' FOR UPDATE');
+            $fresh = self::get($batchId);
+            $status = (string) ($fresh['status'] ?? '');
+            if ($status === 'done') {
+                $DB->commit();
+                return false;
+            }
+            if ($status !== 'awaiting_remote') {
+                throw new RuntimeException('O link deste termo venceu e os pedidos voltaram para a lista. Escolha Assinar depois por lá.');
+            }
+            if ((string) ($fresh['remote_error'] ?? '') !== '' && (string) $fresh['remote_error'] !== (string) ($batch['remote_error'] ?? '')) {
+                throw new RuntimeException('A pessoa assinou pelo link, mas o termo não foi concluído: ' . $fresh['remote_error']);
+            }
+            // Sem e-mail e token: o termo segue como papel comum, sem comprovante automático.
+            $DB->update(self::TABLE, [
+                'method' => 'paper', 'status' => 'awaiting_upload', 'signer_email' => '', 'remote_token' => '',
+                'remote_expires_at' => null, 'remote_term_sha256' => '', 'remote_error' => '',
+            ], ['id' => $batchId]);
+            $DB->commit();
+        } catch (Throwable $e) {
+            $DB->rollBack();
+            throw $e;
+        }
+        PluginAssignatureRemote::remove((string) $batch['remote_token']);
+        return true;
+    }
+
     /** Cancela o termo que ainda não foi assinado e devolve os pedidos para a lista. */
     public static function release(int $batchId): void
     {

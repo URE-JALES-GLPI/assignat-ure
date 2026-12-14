@@ -67,6 +67,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
             PluginAssignatureRemote::sync();
             assignature_flash('Verificação concluída.');
+        } elseif ($action === 'convert_to_paper') {
+            if (PluginAssignatureBatch::switchToPaper($batchId, $userId)) {
+                try {
+                    $job = PluginAssignatureBatch::printTerm($batchId, $userId);
+                    assignature_flash('Link do e-mail cancelado e termo enviado à impressora (1 cópia). ' . $job
+                        . ' Após a assinatura à mão, envie o arquivo.');
+                } catch (Throwable $e) {
+                    assignature_flash('O termo mudou para Assinar depois, mas a impressão falhou: ' . $e->getMessage()
+                        . ' Tente imprimir de novo nesta tela.', false);
+                }
+            } else {
+                assignature_flash('Este termo já foi assinado pelo link; não foi preciso mudar.');
+            }
         } elseif ($action === 'convert_to_digital') {
             $batch = PluginAssignatureBatch::get($batchId);
             if ($batch === null || (string) $batch['method'] !== 'paper'
@@ -288,6 +301,7 @@ echo "<script>document.title = 'Assignat-ure';</script>";
                 <div class="as-inline-actions">
                     <form method="post"><?= assignature_csrf_field() ?><input type="hidden" name="action" value="remote_check"><input type="hidden" name="batch_id" value="<?= $batchId ?>"><button class="as-button" type="submit"><i class="ti ti-refresh"></i> Verificar agora</button></form>
                     <form method="post"><?= assignature_csrf_field() ?><input type="hidden" name="action" value="remote_resend"><input type="hidden" name="batch_id" value="<?= $batchId ?>"><button class="as-button as-button-light" type="submit"><i class="ti ti-mail-forward"></i> Reenviar link</button></form>
+                    <?php if ((int) $batch['created_by_users_id'] === $userId || PluginAssignatureApp::canAdmin()): ?><form method="post" onsubmit="if (!confirm('Cancelar o link do e-mail e imprimir o termo para assinar no papel?')) { return false; } this.querySelector('button').disabled = true; return true;"><?= assignature_csrf_field() ?><input type="hidden" name="action" value="convert_to_paper"><input type="hidden" name="batch_id" value="<?= $batchId ?>"><button class="as-button as-button-light" type="submit"><i class="ti ti-printer"></i> Mudar para assinar depois</button></form><?php endif; ?>
                 </div>
                 <form method="post" class="as-cancel-form" onsubmit="return confirm('Cancelar o termo, invalidar o link e liberar os pedidos para uma nova assinatura?')"><?= assignature_csrf_field() ?><input type="hidden" name="action" value="cancel"><input type="hidden" name="batch_id" value="<?= $batchId ?>"><button class="as-text-button">Cancelar termo</button></form>
             </section>
