@@ -543,8 +543,12 @@ class PluginAssignatureBatch
             }
         }
         require_once __DIR__ . '/remote.class.php';
-        // Busca antes o que já foi assinado pelo link, para não descartar uma assinatura.
-        PluginAssignatureRemote::sync();
+        // Busca antes o que já foi assinado pelo link. Sem resposta do Google a troca segue: o papel passa a valer.
+        try {
+            PluginAssignatureRemote::sync();
+        } catch (Throwable $e) {
+            error_log('[Assignat-ure] Apps Script: ' . $e->getMessage());
+        }
         $DB->beginTransaction();
         try {
             $DB->doQuery('SELECT `id` FROM `' . self::TABLE . '` WHERE `id` = ' . $batchId . ' FOR UPDATE');

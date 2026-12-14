@@ -1,3 +1,78 @@
+// Pop-up padrão do plugin, no lugar dos avisos do navegador.
+window.AssignatureDialog = (function () {
+    'use strict';
+
+    function open(options) {
+        return new Promise(function (resolve) {
+            var previousFocus = document.activeElement;
+            var layer = document.createElement('div');
+            layer.className = 'as-dialog-layer' + (options.danger ? ' is-danger' : '');
+            layer.innerHTML = '<div class="as-dialog-backdrop" data-dialog-cancel></div>'
+                + '<div class="as-dialog" role="alertdialog" aria-modal="true" aria-labelledby="as-dialog-title" aria-describedby="as-dialog-message">'
+                + '<div class="as-dialog-head"><span class="as-dialog-icon" aria-hidden="true"><i class="ti"></i></span>'
+                + '<div class="as-dialog-copy"><h2 id="as-dialog-title"></h2><p id="as-dialog-message"></p></div></div>'
+                + '<div class="as-dialog-actions">'
+                + (options.single ? '' : '<button type="button" class="as-button as-button-light" data-dialog-cancel>Voltar</button>')
+                + '<button type="button" class="as-button" data-dialog-confirm></button></div></div>';
+            layer.querySelector('.ti').classList.add('ti-' + (options.icon || 'help'));
+            layer.querySelector('h2').textContent = options.title;
+            layer.querySelector('p').textContent = options.message || '';
+            var confirmButton = layer.querySelector('[data-dialog-confirm]');
+            confirmButton.textContent = options.confirmLabel || 'Confirmar';
+            function finish(value) {
+                document.removeEventListener('keydown', onKeydown, true);
+                layer.remove();
+                if (previousFocus && document.contains(previousFocus)) { previousFocus.focus(); }
+                resolve(value);
+            }
+            function onKeydown(event) {
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    finish(false);
+                } else if (event.key === 'Tab') {
+                    var buttons = Array.prototype.slice.call(layer.querySelectorAll('button'));
+                    var next = buttons.indexOf(document.activeElement) + (event.shiftKey ? -1 : 1);
+                    event.preventDefault();
+                    buttons[(next + buttons.length) % buttons.length].focus();
+                }
+            }
+            layer.querySelectorAll('[data-dialog-cancel]').forEach(function (element) {
+                element.addEventListener('click', function () { finish(false); });
+            });
+            confirmButton.addEventListener('click', function () { finish(true); });
+            document.addEventListener('keydown', onKeydown, true);
+            (document.querySelector('.as-page') || document.body).appendChild(layer);
+            confirmButton.focus();
+        });
+    }
+
+    // Formulários com data-confirm só são enviados depois da confirmação.
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (!form.matches || !form.matches('form[data-confirm]')) { return; }
+        event.preventDefault();
+        open({
+            title: form.getAttribute('data-confirm'),
+            message: form.getAttribute('data-confirm-message'),
+            confirmLabel: form.getAttribute('data-confirm-ok'),
+            icon: form.getAttribute('data-confirm-icon'),
+            danger: form.hasAttribute('data-confirm-danger')
+        }).then(function (confirmed) {
+            if (!confirmed) { return; }
+            form.querySelectorAll('button').forEach(function (button) { button.disabled = true; });
+            form.submit();
+        });
+    });
+
+    return {
+        open: open,
+        alert: function (message) {
+            return open({ title: 'Atenção', message: message, confirmLabel: 'Entendi', icon: 'alert-triangle', single: true });
+        }
+    };
+}());
+
 (function () {
     'use strict';
 
@@ -133,7 +208,7 @@
         selection.addEventListener('submit', function (event) {
             if (checks.filter(function (check) { return check.checked; }).length > 100) {
                 event.preventDefault();
-                alert('Selecione no máximo 100 pedidos por lote.');
+                window.AssignatureDialog.alert('Selecione no máximo 100 pedidos por lote.');
             }
         });
     }
@@ -336,12 +411,12 @@
             var document = technicianForm.querySelector('[name="document"]');
             if (document.value && !technicianValidDocument()) {
                 event.preventDefault();
-                alert('Confira o documento. O CPF precisa ser válido.');
+                window.AssignatureDialog.alert('Confira o documento. O CPF precisa ser válido.');
                 return;
             }
             if (!technicianSigned && !technicianExisting) {
                 event.preventDefault();
-                alert('Desenhe a assinatura do técnico antes de salvar.');
+                window.AssignatureDialog.alert('Desenhe a assinatura do técnico antes de salvar.');
                 return;
             }
             if (technicianSigned) { technicianSignature.value = technicianCanvas.toDataURL('image/png'); }
